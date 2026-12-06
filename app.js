@@ -1148,8 +1148,8 @@ function viewAccountDetail() {
   const seg = state.accSeg;
   const shown = month
     .filter((x) => seg === 'alle' || (seg === 'ein' ? dir(x) > 0 : dir(x) < 0))
-    // Chronologisch: ältester Tag oben, neueste Buchung unten.
-    .sort((p, q) => p.date.localeCompare(q.date) || (p.created_at || '').localeCompare(q.created_at || ''));
+    // Neueste Buchung oben, Monatsanfang unten (alle Konten gleich).
+    .sort((p, q) => q.date.localeCompare(p.date) || (q.created_at || '').localeCompare(p.created_at || ''));
   const row = (x) => {
     const v = net(x);
     const up = dir(x) > 0;
