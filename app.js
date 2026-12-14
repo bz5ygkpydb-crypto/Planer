@@ -810,10 +810,11 @@ function viewCal() {
   </section>`;
 
   return `${head('Kalender')}${chipRow}
+    <div class="calsplit"><div class="calmain">
     <div class="calhead mhead"><div><div class="mname">${m.toLocaleDateString('de-DE', { month: 'long' })}</div><div class="myear">${m.getFullYear()}</div></div>
       <div class="calctl"><button class="iconbtn" data-a="calprev" aria-label="Vorheriger Monat">‹</button><button class="pill" data-a="caltoday">Heute</button><button class="iconbtn" data-a="calnext" aria-label="Nächster Monat">›</button></div></div>
     <section class="card calcard"><div class="cal">${cells}</div></section>
-    ${dayCard}`;
+    </div>${dayCard}</div>`;
 }
 
 // Agenda: Termine der nächsten 45 Tage, nach Tag gruppiert.
