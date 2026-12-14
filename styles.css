@@ -1016,3 +1016,15 @@ html { background: var(--bg); } body { background: transparent; }
 .pos .posv small { font-size: 12.5px; font-weight: 600; }
 .stat small { display: block; font-size: 12.5px; font-weight: 600; margin-top: 2px; }
 .pos .main .sub { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* Kalendergröße: ganze Ansicht skaliert mit (Zellen, Zahlen, Schrift, Breite am Laptop) */
+:root[data-cal="klein"] .day .n { height: min(26px, 100%); font-size: 13px; }
+:root[data-cal="mittel"] .day .n { height: min(32px, 100%); font-size: 15px; }
+:root[data-cal="gross"] .day .n { height: min(44px, 100%); font-size: 18px; }
+:root[data-cal="klein"] .cal .wd { font-size: 10px; }
+:root[data-cal="gross"] .cal .wd { font-size: 13px; }
+:root[data-cal="klein"] .mname { font-size: 20px; }
+:root[data-cal="gross"] .mname { font-size: 28px; }
+:root[data-layout="laptop"][data-cal="klein"] .calsplit { grid-template-columns: minmax(0, 420px) minmax(300px, 420px); }
+:root[data-layout="laptop"][data-cal="mittel"] .calsplit { grid-template-columns: minmax(0, 580px) minmax(300px, 420px); }
+:root[data-layout="laptop"][data-cal="gross"] .calsplit { grid-template-columns: minmax(0, 1fr) 340px; }
