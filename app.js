@@ -1195,8 +1195,8 @@ function viewDepot(a) {
   return `<div class="backrow"><button class="linkbtn" data-a="accback">‹ Alle Konten</button><button class="linkbtn" data-a="editacc" data-id="${a.id}">Bearbeiten</button></div>
     <section class="acard big ${br.cls}" aria-label="${esc(a.name)}">
       <span class="acard-top">${br.logo}<span class="acard-kind">${KINDS[a.kind] || ''}</span></span>
-      <span class="acard-bal"><small>Gesamt</small>${eur.format(b.value + d.value)}</span>
-      <span class="limit-t">Bargeld ${eur.format(b.value)} · Depot ${eur.format(d.value)}</span>
+      <span class="acard-bal"><small>Depot</small>${eur.format(d.value)}</span>
+      <span class="limit-t">${d.rows.length ? `${depotEur(d.gain)} (${depotPct(d.pct)}) seit Kauf` : 'Noch keine Aktien im Depot'}</span>
       <span class="acard-foot"><span>${esc(a.name)}</span><span>${esc(when)}</span></span></section>
     ${modeSeg(a)}
     <div class="stats"><div class="stat"><span>Gewinn / Verlust</span><b class="${depotCls(d.gain)}">${depotEur(d.gain)}</b><small class="${depotCls(d.gain)}">${depotPct(d.pct)}</small></div><div class="stat"><span>Heute</span><b class="${depotCls(d.day)}">${d.quoted ? depotEur(d.day) : '–'}</b></div></div>
@@ -1314,7 +1314,7 @@ function viewAccountDetail() {
   return `<div class="backrow"><button class="linkbtn" data-a="accback">‹ Alle Konten</button><button class="linkbtn" data-a="editacc" data-id="${a.id}">Bearbeiten</button></div>
     <section class="acard big ${br.cls}" aria-label="${esc(a.name)}">
       <span class="acard-top">${br.logo}<span class="acard-kind">${KINDS[a.kind] || ''}</span></span>
-      ${cardBalance(a, b)}
+      ${a.kind === 'anlage' ? `<span class="acard-bal"><small>Konto</small>${eur.format(b.value)}</span>` : cardBalance(a, b)}
       <span class="acard-foot"><span>${esc(a.name)}</span><span>${a.balance_date ? `Stand-Eintrag ${fullDate(a.balance_date)}` : 'noch kein Eintrag'}</span></span></section>
     ${a.kind === 'anlage' ? modeSeg(a) : ''}
     <div class="stats"><div class="stat"><span>Eingänge ${sinceLabel}</span><b class="c-green">+${eur.format(inc)}</b></div><div class="stat"><span>Ausgänge ${sinceLabel}</span><b>−${eur.format(out)}</b></div></div>
