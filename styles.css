@@ -1009,3 +1009,10 @@ html { background: var(--bg); } body { background: transparent; }
 :root[data-layout="laptop"][data-cal="klein"] .day { height: 48px; }
 :root[data-layout="laptop"][data-cal="mittel"] .day { height: 64px; }
 :root[data-layout="laptop"][data-cal="gross"] .day { height: 84px; }
+
+/* Depot: Positionen mit Wert und Gewinn/Verlust */
+.pos .posv { display: grid; justify-items: end; gap: 2px; text-align: right; }
+.pos .posv b { font-weight: 600; }
+.pos .posv small { font-size: 12.5px; font-weight: 600; }
+.stat small { display: block; font-size: 12.5px; font-weight: 600; margin-top: 2px; }
+.pos .main .sub { white-space: normal; overflow: visible; text-overflow: clip; }

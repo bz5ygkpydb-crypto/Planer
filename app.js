@@ -140,6 +140,9 @@ const state = {
   listFilter: 'alle',
   accDetail: null,
   accSeg: 'alle',
+  accMode: 'depot',
+  positions: [],
+  quotes: {},
   lastAcc: null,
   aliases: {},
   isOwner: false,
@@ -379,6 +382,22 @@ function balancesNow() {
   return out;
 }
 
+// Depot: Positionen (Aktien) und Kurse. Fehlt die Tabelle noch, bleibt das Depot einfach leer.
+async function loadPositions() {
+  try {
+    state.positions = await db.list('positions');
+  } catch {
+    state.positions = [];
+  }
+}
+async function loadQuotes() {
+  try {
+    state.quotes = Object.fromEntries((await db.list('quotes')).map((q) => [q.symbol, q]));
+  } catch {
+    state.quotes = {};
+  }
+}
+
 async function loadAccounts() {
   state.accounts = (await db.list('accounts')).sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
 }
@@ -459,7 +478,7 @@ async function loadSettings() {
 
 async function refresh() {
   try {
-    await Promise.all([loadEvents(), loadAgenda(), loadCalendars(), loadTodos(), loadTx(), loadHist(), loadAccounts(), loadRecurring(), loadOverrides(), loadDebts(), loadTodoLists(), loadJobs(), loadSettings(), loadInvites()]);
+    await Promise.all([loadEvents(), loadAgenda(), loadCalendars(), loadTodos(), loadTx(), loadHist(), loadAccounts(), loadRecurring(), loadOverrides(), loadDebts(), loadTodoLists(), loadJobs(), loadSettings(), loadInvites(), loadPositions(), loadQuotes()]);
     if (await applyConfigRenames()) await Promise.all([loadTx(), loadHist(), loadRecurring()]);
     await loadAccountTx();
     state.error = null;
@@ -965,8 +984,51 @@ function brandOf(a) {
   return { cls: 'b-def', logo: `<span class="logo"><i class="lg-sq">${esc((n.trim()[0] || '?').toUpperCase())}</i><span>${esc(n)}</span></span>` };
 }
 
+// Depot: Wert der Positionen in Euro. Kurse in US-Dollar werden mit dem Kurs EUR/USD umgerechnet.
+function fxRate() {
+  return Number(state.quotes['EURUSD=X']?.price) || 0;
+}
+function toEur(price, q) {
+  const p = Number(price);
+  if (!q || !Number.isFinite(p)) return null;
+  if (q.currency === 'EUR') return p;
+  if (q.currency === 'USD') return fxRate() ? p / fxRate() : null;
+  return null;
+}
+function depotFigures(accId) {
+  let value = 0;
+  let cost = 0;
+  let day = 0;
+  let quoted = 0;
+  const list = state.positions.filter((x) => x.account_id === accId);
+  const rows = list.map((x) => {
+    const q = state.quotes[x.symbol];
+    const price = toEur(q?.price, q);
+    const prev = toEur(q?.prev_close, q);
+    const shares = Number(x.shares);
+    const buy = Number(x.buy_price);
+    const c = shares * buy;
+    const v = price === null ? c : shares * price;
+    const d = price !== null && prev !== null ? shares * (price - prev) : 0;
+    if (price !== null) quoted += 1;
+    value += v;
+    cost += c;
+    day += d;
+    return { ...x, q, price, shares, buy, cost: c, value: v, gain: v - c, pct: c ? ((v - c) / c) * 100 : 0, day: d };
+  });
+  const times = rows.map((r) => Date.parse(r.q?.quoted_at || '') || 0).filter(Boolean);
+  return { rows, value, cost, gain: value - cost, pct: cost ? ((value - cost) / cost) * 100 : 0, day, quoted, at: times.length ? Math.max(...times) : 0 };
+}
+const depotEur = (v) => (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + eur.format(Math.abs(v));
+const depotPct = (v) => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',') + ' %';
+const depotCls = (v) => (v > 0.004 ? 'c-green' : v < -0.004 ? 'c-red' : '');
+
 // Kreditkarte mit Limit: groß der noch verfügbare Betrag, darunter Balken und genutzter Anteil.
 function cardBalance(a, b) {
+  if (a.kind === 'anlage') {
+    const d = depotFigures(a.id);
+    if (d.rows.length) return `<span class="acard-bal"><small>Gesamt</small>${eur.format(b.value + d.value)}</span><span class="limit-t">Bargeld ${eur.format(b.value)} · Depot ${eur.format(d.value)} (${depotPct(d.pct)})</span>`;
+  }
   const limit = Number(a.credit_limit) || 0;
   if (a.kind !== 'kredit' || !limit) return `<span class="acard-bal">${eur.format(b.value)}</span>`;
   const used = Math.max(0, -b.value);
@@ -1011,7 +1073,7 @@ function budgetNow() {
   const bals = balancesNow();
   const act = state.accounts.filter((a) => a.active);
   // Konten gesamt: alle genutzten (aktiven) Konten, im Plus oder Minus.
-  const cash = act.reduce((s, a) => s + bals.get(a.id).value, 0);
+  const cash = act.reduce((s, a) => s + bals.get(a.id).value + (a.kind === 'anlage' ? depotFigures(a.id).value : 0), 0);
   const cards = act.filter((a) => a.kind === 'kredit');
   const free = cards.reduce((s, a) => s + (Number(a.credit_limit) || 0) + bals.get(a.id).value, 0);
   const openDebts = state.debts.filter((d) => !d.paid);
@@ -1119,12 +1181,83 @@ function debtForm(d) {
 }
 
 // Detailansicht eines Kontos: alle Buchungen des Monats, neueste oben, nach Tagen gruppiert.
+const modeSeg = () => `<div class="seg" role="group" aria-label="Ansicht">${[['konto', 'Konto'], ['depot', 'Depot']].map(([id, l]) => `<button class="${state.accMode === id ? 'on' : ''}" data-a="accmode" data-v="${id}" aria-pressed="${state.accMode === id}">${l}</button>`).join('')}</div>`;
+
+function viewDepot(a) {
+  const b = balancesNow().get(a.id);
+  const br = brandOf(a);
+  const d = depotFigures(a.id);
+  const at = d.at ? new Date(d.at) : null;
+  const when = at ? `Kurs vom ${at.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} ${at.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : 'Noch keine Kurse';
+  const row = (r) => `<li class="row pos"><button class="main" data-a="editpos" data-id="${r.id}"><span class="title">${esc(r.name)}</span>
+      <span class="sub">${String(r.shares).replace('.', ',')} Stk · Einstand ${eur.format(r.buy)} · ${r.price === null ? 'Kurs fehlt' : `Kurs ${eur.format(r.price)}`}</span></button>
+      <span class="amount posv"><b>${eur.format(r.value)}</b><small class="${depotCls(r.gain)}">${depotEur(r.gain)} · ${depotPct(r.pct)}</small></span></li>`;
+  return `<div class="backrow"><button class="linkbtn" data-a="accback">‹ Alle Konten</button><button class="linkbtn" data-a="editacc" data-id="${a.id}">Bearbeiten</button></div>
+    <section class="acard big ${br.cls}" aria-label="${esc(a.name)}">
+      <span class="acard-top">${br.logo}<span class="acard-kind">${KINDS[a.kind] || ''}</span></span>
+      <span class="acard-bal"><small>Gesamt</small>${eur.format(b.value + d.value)}</span>
+      <span class="limit-t">Bargeld ${eur.format(b.value)} · Depot ${eur.format(d.value)}</span>
+      <span class="acard-foot"><span>${esc(a.name)}</span><span>${esc(when)}</span></span></section>
+    ${modeSeg(a)}
+    <div class="stats"><div class="stat"><span>Gewinn / Verlust</span><b class="${depotCls(d.gain)}">${depotEur(d.gain)}</b><small class="${depotCls(d.gain)}">${depotPct(d.pct)}</small></div><div class="stat"><span>Heute</span><b class="${depotCls(d.day)}">${d.quoted ? depotEur(d.day) : '–'}</b></div></div>
+    <section class="card">${d.rows.length ? `<ul class="list">${d.rows.map(row).join('')}</ul><p class="sumline"><span>Investiert ${eur.format(d.cost)}</span><b>${eur.format(d.value)}</b></p>` : '<p class="empty">Noch keine Aktien im Depot</p>'}
+      <p class="hint" style="margin:10px 0 0">Kurse werden jede Minute geholt, solange die Börsen offen sind, und können von deiner Bank-App abweichen.</p>
+      <button class="btn block" data-a="addpos" data-id="${a.id}" style="margin-top:10px">Aktie hinzufügen</button></section>`;
+}
+
+function positionForm(pos, accId) {
+  const num = (v) => {
+    const n = Number(String(v ?? '').replace(/\./g, '').replace(',', '.'));
+    return Number.isFinite(n) && String(v ?? '').trim() !== '' ? n : null;
+  };
+  openSheet({
+    title: pos ? 'Aktie bearbeiten' : 'Aktie hinzufügen',
+    text: 'Kurs-Kürzel wie bei Yahoo Finance, zum Beispiel MBG.DE (Mercedes-Benz, Xetra) oder ANT (Anthropic, Nasdaq).',
+    fields: [
+      { name: 'name', label: 'Name', required: true, value: pos?.name, placeholder: 'Mercedes-Benz Group' },
+      { name: 'symbol', label: 'Kurs-Kürzel', required: true, value: pos?.symbol, placeholder: 'MBG.DE' },
+      [
+        { name: 'shares', label: 'Anteile', required: true, inputmode: 'decimal', value: pos ? String(pos.shares).replace('.', ',') : '', placeholder: '2,613354' },
+        { name: 'buy_price', label: 'Einstandskurs (€)', required: true, inputmode: 'decimal', value: pos ? String(pos.buy_price).replace('.', ',') : '', placeholder: '38,65' },
+      ],
+    ],
+    onSave: (v) => {
+      const shares = num(v.shares);
+      const buy = num(v.buy_price);
+      if (!(shares > 0) || !(buy > 0)) {
+        toast('Bitte Anteile und Einstandskurs als Zahl eintragen');
+        return false;
+      }
+      const row = { name: v.name, symbol: v.symbol.trim().toUpperCase(), shares, buy_price: buy };
+      return run(() => (pos ? db.update('positions', pos.id, row) : db.insert('positions', { ...row, account_id: accId })), 'Gespeichert');
+    },
+    onDelete: pos && (() => run(() => db.remove('positions', pos.id), 'Gelöscht')),
+  });
+}
+
+// Kurse im geöffneten Depot alle 30 Sekunden neu laden.
+let quoteTimer = null;
+function syncQuoteTimer() {
+  const on = state.tab === 'finanzen' && state.accDetail && state.accMode === 'depot' && state.accounts.find((x) => x.id === state.accDetail)?.kind === 'anlage';
+  if (on && !quoteTimer) {
+    quoteTimer = setInterval(async () => {
+      if (document.hidden || $sheet.open) return;
+      await loadQuotes();
+      render();
+    }, 30000);
+  } else if (!on && quoteTimer) {
+    clearInterval(quoteTimer);
+    quoteTimer = null;
+  }
+}
+
 function viewAccountDetail() {
   const a = state.accounts.find((x) => x.id === state.accDetail);
   if (!a) {
     state.accDetail = null;
     return viewFinOverview();
   }
+  if (a.kind === 'anlage' && state.accMode === 'depot') return viewDepot(a);
   const b = balancesNow().get(a.id);
   const br = brandOf(a);
   const t = today();
@@ -1183,6 +1316,7 @@ function viewAccountDetail() {
       <span class="acard-top">${br.logo}<span class="acard-kind">${KINDS[a.kind] || ''}</span></span>
       ${cardBalance(a, b)}
       <span class="acard-foot"><span>${esc(a.name)}</span><span>${a.balance_date ? `Stand-Eintrag ${fullDate(a.balance_date)}` : 'noch kein Eintrag'}</span></span></section>
+    ${a.kind === 'anlage' ? modeSeg(a) : ''}
     <div class="stats"><div class="stat"><span>Eingänge ${sinceLabel}</span><b class="c-green">+${eur.format(inc)}</b></div><div class="stat"><span>Ausgänge ${sinceLabel}</span><b>−${eur.format(out)}</b></div></div>
     ${finMonthNav()}
     <div class="seg" role="group" aria-label="Filter">${[['alle', 'Alle'], ['ein', 'Einnahmen'], ['aus', 'Ausgaben']].map(segBtn).join('')}</div>
@@ -1719,6 +1853,7 @@ function render() {
   state.justToggled = null;
   updateBar();
   updateFab();
+  syncQuoteTimer();
 }
 
 
@@ -2906,6 +3041,12 @@ const actions = {
     state.accSeg = el.dataset.v;
     render();
   },
+  accmode: (el) => {
+    state.accMode = el.dataset.v;
+    render();
+  },
+  addpos: (el) => positionForm(null, el.dataset.id),
+  editpos: (el) => positionForm(state.positions.find((x) => x.id === el.dataset.id)),
   adddebt: () => debtForm(),
   editdebt: (el) => debtForm(state.debts.find((x) => x.id === el.dataset.id)),
   paydebt: (el) => {
