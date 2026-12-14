@@ -1638,7 +1638,10 @@ function viewSettings() {
       <p class="hint" style="margin:-6px 0 14px">Business: dunkel, flach, mit Seitenleiste. Glas: der bisherige Stil mit Glasflächen und Blau.</p>
       <h4 style="margin:14px 0 8px">Layout</h4>
       <div class="seg" style="margin:0 0 14px">${[['auto', 'Automatisch'], ['mobile', 'Handy'], ['laptop', 'Laptop']].map(([v, l]) => `<button class="${getLook().view === v ? 'on' : ''}" data-a="setview" data-v="${v}">${l}</button>`).join('')}</div>
-      <div class="seg" style="margin:0">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, l]) => `<button class="${getLook().theme === v ? 'on' : ''}" data-a="settheme" data-t="${v}">${l}</button>`).join('')}</div>
+      <div class="seg" style="margin:0 0 14px">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, l]) => `<button class="${getLook().theme === v ? 'on' : ''}" data-a="settheme" data-t="${v}">${l}</button>`).join('')}</div>
+      <h4 style="margin:14px 0 8px">Kalendergröße</h4>
+      <div class="seg" style="margin:0 0 8px">${[['auto', 'Automatisch'], ['klein', 'Klein'], ['mittel', 'Mittel'], ['gross', 'Groß']].map(([v, l]) => `<button class="${getLook().cal === v ? 'on' : ''}" data-a="setcal" data-v="${v}">${l}</button>`).join('')}</div>
+      <p class="hint" style="margin:0">Automatisch passt den Monat an die Höhe deines Bildschirms an. Sonst wählst du die Größe der Tageszellen selbst.</p>
     </section>
     <section class="card"><h2>Kategorien für Ausgaben</h2><p class="hint">Tippe auf eine Kategorie, um sie umzubenennen. Bestehende Buchungen werden mit umbenannt.</p><div class="chips">${chips}</div>
       <form class="inline" data-f="addcat"><input name="cat" placeholder="Neue Kategorie" maxlength="40" aria-label="Neue Kategorie"><button class="btn">Hinzufügen</button></form>
@@ -2705,15 +2708,16 @@ const ACCENTS = [
 ];
 function getLook() {
   try {
-    return { accent: localStorage.getItem('planer-accent') || '', theme: localStorage.getItem('planer-theme') || 'dark', view: localStorage.getItem('planer-view') || 'auto', style: localStorage.getItem('planer-style') === 'glas' ? 'glas' : 'business' };
+    return { accent: localStorage.getItem('planer-accent') || '', theme: localStorage.getItem('planer-theme') || 'dark', view: localStorage.getItem('planer-view') || 'auto', style: localStorage.getItem('planer-style') === 'glas' ? 'glas' : 'business', cal: ['klein', 'mittel', 'gross'].includes(localStorage.getItem('planer-cal')) ? localStorage.getItem('planer-cal') : 'auto' };
   } catch {
-    return { accent: '', theme: 'dark', view: 'auto', style: 'business' };
+    return { accent: '', theme: 'dark', view: 'auto', style: 'business', cal: 'auto' };
   }
 }
 function applyLook() {
-  const { accent, theme, view, style } = getLook();
+  const { accent, theme, view, style, cal } = getLook();
   const root = document.documentElement;
   root.dataset.style = style;
+  root.dataset.cal = cal;
   const biz = document.getElementById('style-business');
   if (biz) biz.media = style === 'glas' ? 'not all' : 'all';
   root.dataset.layout = view === 'laptop' || view === 'mobile' ? view : window.matchMedia('(min-width: 900px)').matches ? 'laptop' : 'mobile';
@@ -2728,6 +2732,7 @@ function setLook(patch) {
     if ('theme' in patch) localStorage.setItem('planer-theme', patch.theme);
     if ('view' in patch) localStorage.setItem('planer-view', patch.view);
     if ('style' in patch) localStorage.setItem('planer-style', patch.style);
+    if ('cal' in patch) localStorage.setItem('planer-cal', patch.cal);
   } catch {
     /* Speicher nicht verfügbar */
   }
@@ -2872,6 +2877,7 @@ const actions = {
   settheme: (el) => setLook({ theme: el.dataset.t }),
   setview: (el) => setLook({ view: el.dataset.v }),
   setstyle: (el) => setLook({ style: el.dataset.v }),
+  setcal: (el) => setLook({ cal: el.dataset.v }),
   finprev: () => ((state.finMonth = addMonths(state.finMonth, -1)), refresh()),
   finnext: () => ((state.finMonth = addMonths(state.finMonth, 1)), refresh()),
   fintoday: () => ((state.finMonth = monthStart(new Date())), refresh()),

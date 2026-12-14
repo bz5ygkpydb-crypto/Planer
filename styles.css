@@ -1001,3 +1001,11 @@ html { background: var(--bg); } body { background: transparent; }
 :root[data-layout="laptop"] .day .dots { bottom: 4px; gap: 3px; }
 :root[data-layout="laptop"] .day .dots i { width: 5px; height: 5px; }
 :root[data-layout="laptop"] .calsplit > .dayCard { position: sticky; top: 76px; margin-top: 4px; }
+
+/* Kalendergröße nach Wahl in den Einstellungen (Automatisch = oben, passend zur Bildschirmhöhe) */
+:root[data-cal="klein"] .day { height: 32px; }
+:root[data-cal="mittel"] .day { height: 40px; }
+:root[data-cal="gross"] .day { height: 48px; }
+:root[data-layout="laptop"][data-cal="klein"] .day { height: 48px; }
+:root[data-layout="laptop"][data-cal="mittel"] .day { height: 64px; }
+:root[data-layout="laptop"][data-cal="gross"] .day { height: 84px; }
