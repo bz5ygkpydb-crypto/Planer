@@ -141,6 +141,7 @@ const state = {
   accDetail: null,
   accSeg: 'alle',
   accMode: 'depot',
+  rates: {},
   positions: [],
   quotes: {},
   lastAcc: null,
@@ -474,6 +475,7 @@ async function loadSettings() {
   if (!state.incomeCategories.includes(NO_PLAN)) state.incomeCategories.push(NO_PLAN);
   state.token = s?.api_token || null;
   state.aliases = s?.category_aliases || {};
+  state.rates = s?.currency_rates && typeof s.currency_rates === 'object' ? s.currency_rates : {};
 }
 
 async function refresh() {
@@ -925,6 +927,23 @@ function viewTodos() {
 }
 
 const INTERVALS = { 1: 'monatlich', 3: 'vierteljährlich', 12: 'jährlich' };
+// Fremdwährungen: "Kurs" = wie viele Einheiten der Währung 1 € entsprechen (Kartenabrechnung, nicht Marktkurs).
+const CURRENCY_NAMES = { HUF: 'Forint', USD: 'US-Dollar', GBP: 'Pfund', CHF: 'Franken', PLN: 'Zloty', CZK: 'Krone', TRY: 'Lira', SEK: 'Schwedische Krone', NOK: 'Norwegische Krone', DKK: 'Dänische Krone', JPY: 'Yen', RON: 'Leu' };
+const CURRENCY_CODES = Object.keys(CURRENCY_NAMES);
+const nfx = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
+// Fremdbeträge wie 19.550 (Tausenderpunkt) oder 19.550,50 oder 40100 lesen.
+function parseForeign(str) {
+  const t = String(str ?? '').replace(/[\s']/g, '');
+  if (!t) return null;
+  const clean = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
+  const n = Number(clean);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+const fxLabel = (x) => (x.currency && x.currency !== 'EUR' && Number(x.foreign_amount) ? `${nfx.format(Number(x.foreign_amount))} ${x.currency}` : '');
+function currencyOptions(current) {
+  const codes = [...new Set([...CURRENCY_CODES, ...Object.keys(state.rates), current].filter((c) => c && c !== 'EUR'))];
+  return [['EUR', 'EUR (Euro)'], ...codes.map((c) => [c, CURRENCY_NAMES[c] ? `${c} (${CURRENCY_NAMES[c]})` : c])];
+}
 const KINDS = { giro: 'Girokonto', kredit: 'Kreditkarte', anlage: 'Anlage / Depot', sonstig: 'Sonstiges' };
 const fullDate = (s) => parseISO(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const num0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
@@ -1205,6 +1224,32 @@ function viewDepot(a) {
       <button class="btn block" data-a="addpos" data-id="${a.id}" style="margin-top:10px">Aktie hinzufügen</button></section>`;
 }
 
+function ratesForm() {
+  const codes = [...new Set([...CURRENCY_CODES, ...Object.keys(state.rates)])];
+  const fields = [];
+  for (let i = 0; i < codes.length; i += 2) {
+    fields.push(codes.slice(i, i + 2).map((c) => ({ name: c, label: `1 € = … ${c}${CURRENCY_NAMES[c] ? ` (${CURRENCY_NAMES[c]})` : ''}`, inputmode: 'decimal', value: state.rates[c] ? String(state.rates[c]).replace('.', ',') : '' })));
+  }
+  openSheet({
+    title: 'Wechselkurse',
+    text: 'Wie viele Einheiten der Währung entsprechen 1 €? Leer lassen, wenn du die Währung nicht brauchst.',
+    fields,
+    onSave: (v) => {
+      const rates = {};
+      for (const [c, val] of Object.entries(v)) {
+        if (val === null || val === undefined || val === '') continue;
+        const n = Number(String(val).replace(',', '.'));
+        if (!(n > 0)) {
+          toast(`Der Kurs für ${c} ist keine gültige Zahl.`);
+          return false;
+        }
+        rates[c] = n;
+      }
+      return run(() => db.saveSettings({ currency_rates: rates }), 'Kurse gespeichert');
+    },
+  });
+}
+
 function positionForm(pos, accId) {
   const num = (v) => {
     const n = Number(String(v ?? '').replace(/\./g, '').replace(',', '.'));
@@ -1291,6 +1336,7 @@ function viewAccountDetail() {
     const title = transfer ? x.merchant || 'Umbuchung' : x.merchant || x.note || x.category || (x.type === 'einnahme' ? 'Einnahme' : 'Ausgabe');
     const sub = [
       transfer ? `${accName(x.account_id) || '?'} → ${accName(x.to_account_id) || '?'}` : x.category || (x.type === 'ausgabe' && !x.recurringId ? 'Kategorie wählen' : ''),
+      fxLabel(x),
       x.source === 'apple_pay' ? 'Apple Pay' : '',
       x.recurringId ? (x.date > t ? 'geplant' : 'fest') : '',
       x.overridden ? 'nur dieser Monat angepasst' : '',
@@ -1777,6 +1823,10 @@ function viewSettings() {
       <div class="seg" style="margin:0 0 8px">${[['auto', 'Automatisch'], ['klein', 'Klein'], ['mittel', 'Mittel'], ['gross', 'Groß']].map(([v, l]) => `<button class="${getLook().cal === v ? 'on' : ''}" data-a="setcal" data-v="${v}">${l}</button>`).join('')}</div>
       <p class="hint" style="margin:0">Automatisch passt den Monat an die Höhe deines Bildschirms an. Sonst wählst du die Größe der Tageszellen selbst.</p>
     </section>
+    <section class="card"><h2>Währungen</h2>
+      <p class="hint" style="margin-top:0">Für Zahlungen im Ausland: Hinterlege, wie viele Einheiten einer Währung 1 € entsprechen. Bei einer Buchung in Fremdwährung rechnet die App damit in Euro um. Am besten nimmst du den Kurs deiner Bank.</p>
+      <div class="chips">${Object.entries(state.rates).map(([c, r]) => `<span class="chip">1 € = ${nfx.format(Number(r))} ${esc(c)}</span>`).join('') || '<span class="hint">Noch keine Kurse hinterlegt</span>'}</div>
+      <button class="btn block" data-a="editrates" style="margin-top:10px">Wechselkurse bearbeiten</button></section>
     <section class="card"><h2>Kategorien für Ausgaben</h2><p class="hint">Tippe auf eine Kategorie, um sie umzubenennen. Bestehende Buchungen werden mit umbenannt.</p><div class="chips">${chips}</div>
       <form class="inline" data-f="addcat"><input name="cat" placeholder="Neue Kategorie" maxlength="40" aria-label="Neue Kategorie"><button class="btn">Hinzufügen</button></form>
       ${suggestedCategories().length ? `<button class="btn block" data-a="addsuggested" style="margin-top:10px">${suggestedCategories().length} Vorschläge hinzufügen</button><p class="hint" style="margin:6px 0 0">${esc(suggestedCategories().join(', '))}</p>` : ''}
@@ -2336,7 +2386,11 @@ function txForm(tx, preset = {}) {
     fields: [
       [
         { name: 'type', label: 'Art', type: 'select', value: type0, options: [['ausgabe', 'Ausgabe'], ['einnahme', 'Einnahme'], ['umbuchung', 'Umbuchung (zwischen Konten)']] },
-        { name: 'amount', label: 'Betrag (€)', required: true, inputmode: 'decimal', placeholder: '0,00', value: tx ? String(tx.amount).replace('.', ',') : '' },
+        { name: 'amount', label: 'Betrag (€)', inputmode: 'decimal', placeholder: '0,00', value: tx ? String(tx.amount).replace('.', ',') : '' },
+      ],
+      [
+        { name: 'currency', label: 'Währung', type: 'select', value: tx?.currency || 'EUR', options: currencyOptions(tx?.currency), showIf: 'type!=umbuchung' },
+        { name: 'foreign_amount', label: 'Betrag in Fremdwährung', inputmode: 'decimal', placeholder: '0', value: tx?.foreign_amount ? String(tx.foreign_amount).replace('.', ',') : '', showIf: 'currency!=EUR&type!=umbuchung' },
       ],
       ...categoryFields(type0, tx?.category),
       ...txAccountFields(tx, defAcc),
@@ -2366,7 +2420,26 @@ function txForm(tx, preset = {}) {
       { name: 'note', label: 'Notiz', type: 'textarea', value: tx?.note },
     ],
     onSave: (v) => {
-      const amount = parseAmount(v.amount);
+      const cur = v.type === 'umbuchung' ? 'EUR' : v.currency || 'EUR';
+      let amount = parseAmount(v.amount);
+      let foreign = null;
+      if (cur !== 'EUR') {
+        // Fremdwährung: Euro-Betrag aus Kurs berechnen, wenn er leer ist oder der Fremdbetrag geändert wurde.
+        foreign = parseForeign(v.foreign_amount);
+        if (foreign === null) {
+          toast(`Bitte den Betrag in ${cur} eingeben.`);
+          return false;
+        }
+        const changed = tx && Number(tx.foreign_amount) !== foreign && amount === Number(tx.amount);
+        if (amount === null || changed) {
+          const rate = Number(state.rates[cur]);
+          if (!rate) {
+            toast(`Für ${cur} fehlt der Kurs. Trage ihn unter Mehr → Währungen ein oder gib den Euro-Betrag selbst ein.`);
+            return false;
+          }
+          amount = Math.round((foreign / rate) * 100) / 100;
+        }
+      }
       if (amount === null) {
         toast('Bitte einen gültigen Betrag eingeben.');
         return false;
@@ -2402,7 +2475,7 @@ function txForm(tx, preset = {}) {
         }, v.type === 'einnahme' ? 'Feste Einnahme gespeichert' : 'Feste Ausgabe gespeichert');
       }
       const { repeat, start_date, end_date, ...single } = v;
-      const row = { ...single, amount };
+      const row = { ...single, amount, currency: cur, foreign_amount: foreign };
       // Umbuchung: Zielkonto, keine Kategorie. Sonst Zielkonto leeren (z. B. nach dem Umstellen der Art).
       row.to_account_id = v.type === 'umbuchung' ? v.to_account_id : null;
       if (v.type === 'umbuchung') row.category = null;
@@ -3046,6 +3119,7 @@ const actions = {
     render();
   },
   addpos: (el) => positionForm(null, el.dataset.id),
+  editrates: () => ratesForm(),
   editpos: (el) => positionForm(state.positions.find((x) => x.id === el.dataset.id)),
   adddebt: () => debtForm(),
   editdebt: (el) => debtForm(state.debts.find((x) => x.id === el.dataset.id)),
